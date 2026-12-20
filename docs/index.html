@@ -87,8 +87,11 @@ async function rpcCall(method,params){
 async function load(){
   try{
     const latest=await rpcCall("getLatestLedger",{});
-    const start=Math.max(1,latest.sequence-200000);
-    const result=await rpcCall("getEvents",{startLedger:start,filters:[{type:"contract",contractIds:[CONTRACT]}],limit:100});
+    let result=null;
+    for(const back of [100000,20000,2000]){
+      result=await rpcCall("getEvents",{startLedger:Math.max(1,latest.sequence-back),filters:[{type:"contract",contractIds:[CONTRACT]}],limit:100});
+      if(result&&result.events)break;
+    }
     const rows=[];
     for(const ev of (result.events||[])){
       const topics=(ev.topic||[]).map(decodeB64ScVal);
