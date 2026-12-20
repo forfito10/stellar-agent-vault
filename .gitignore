@@ -1,0 +1,7 @@
+node_modules/
+.keys/
+app/.keys/
+target/
+contracts/agent_vault/target/
+*.log
+.DS_Store

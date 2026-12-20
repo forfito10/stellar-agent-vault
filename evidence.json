@@ -1,0 +1,76 @@
+{
+  "network": "stellar:testnet",
+  "started_at": "2026-12-20T18:33:38.742Z",
+  "steps": {
+    "deploy": {
+      "contractId": "CAX3CX2CTBFUOMLT77BNXTJ5VGZZ46XX3G3JSBJFVMUJFKHOXT663FXB",
+      "uploadHash": "87cee1c447f09eb9af702ca4e188f2e0c013b978b0de52511ae234fc0e5ec11e",
+      "createHash": "e7b7dc60acd4fe23230b98e24d5cea499504db5e2f4f0377ca9f5590ff516730"
+    },
+    "init": "f36fef91eab292f2a01d5c5d05ee421c07e29757a83072bb74d7c203b241df70",
+    "deposit": "0ad01477720348ad917c18848134da01e2d869e38cd73e093fc2c0712f8c62a9",
+    "set_agent": "c72aa1af49b059e559025912076cfd5022b59c63c7e0dd63430ac0f65d4a18b0",
+    "purchase": {
+      "tx_hash": "64bbb12598647fda63fbe8c1eb866176962f9e4101a919b4b4e8acfb538e3963",
+      "explorer": "https://stellar.expert/explorer/testnet/tx/64bbb12598647fda63fbe8c1eb866176962f9e4101a919b4b4e8acfb538e3963",
+      "brief": {
+        "topic": "stellar-network",
+        "generated_at": "2026-12-20T18:34:13.375Z",
+        "network": "stellar:testnet",
+        "latest_ledger": 6353599,
+        "ledger_closed_at": "2026-12-20T18:34:11Z",
+        "base_fee_stroops": 100,
+        "fee_charged_p50_stroops": "10529",
+        "fee_charged_p99_stroops": "10259285",
+        "note": "Live Horizon data, fetched after on-chain payment verification."
+      }
+    },
+    "rejections": {
+      "over_cap": {
+        "rejected": true,
+        "error": "HostError: Error(Contract, #8)",
+        "txHash": null
+      },
+      "non_allowlisted": {
+        "rejected": true,
+        "error": "HostError: Error(Contract, #10)",
+        "txHash": null
+      },
+      "after_revoke": {
+        "rejected": true,
+        "error": "HostError: Error(Contract, #4)",
+        "txHash": null
+      }
+    },
+    "daily_cap": {
+      "fill1": {
+        "rejected": false,
+        "txHash": "eb6bdc91b51408cb14c6b6d866963fc8fe54aa8b022a2998c432067e693375fa",
+        "explorer": "https://stellar.expert/explorer/testnet/tx/eb6bdc91b51408cb14c6b6d866963fc8fe54aa8b022a2998c432067e693375fa"
+      },
+      "fill2": {
+        "rejected": false,
+        "txHash": "2e474f3cd378438a9ba3a1f0d3dc3be44d1b525a89253e15275e61a9818c5b0b",
+        "explorer": "https://stellar.expert/explorer/testnet/tx/2e474f3cd378438a9ba3a1f0d3dc3be44d1b525a89253e15275e61a9818c5b0b"
+      },
+      "over_daily": {
+        "rejected": true,
+        "error": "HostError: Error(Contract, #9)",
+        "txHash": null
+      }
+    },
+    "revoke": "ef44f7ad039e0828b77f803cb86a655bf400e04602054a32953ab55ed00aecdf"
+  },
+  "accounts": {
+    "owner": "GDYOTRIWPL5GMAMMZZDDYDHNMFOG2QD4B4UMZS3UXTYZKG3PVTCRS7SY",
+    "agent": "GCGVSGIB72OOVIRJGCMABHKM5WX6HQGXABBYAHO7PUPSXDHIMMXHCO3A",
+    "merchant": "GD4DQXSCS3YTYSK4RVWMDWT4ELL4W3BAYDNU4XO56YGF4M7NAHLICJHT",
+    "stranger": "GDFQWD3TYTK7O3NDSCWS3AYL7IMJIF4IV5HL2IDWGWGFE7BTRYCNWYJW"
+  },
+  "contract_id": "CAX3CX2CTBFUOMLT77BNXTJ5VGZZ46XX3G3JSBJFVMUJFKHOXT663FXB",
+  "contract_explorer": "https://stellar.expert/explorer/testnet/contract/CAX3CX2CTBFUOMLT77BNXTJ5VGZZ46XX3G3JSBJFVMUJFKHOXT663FXB",
+  "native_sac": "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC",
+  "vault_balance_xlm": "95.5",
+  "finished_at": "2026-12-20T18:34:27.653Z",
+  "verdict": "PASS: purchase settled on-chain; over-cap, non-allowlisted and revoked payments rejected by the contract"
+}
