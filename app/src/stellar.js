@@ -240,7 +240,7 @@ export async function verifyPaymentTx({ txHash, contractId, merchant, amountStro
     const toNative = (v) =>
       StellarSdk.scValToNative(typeof v === "string" ? StellarSdk.xdr.ScVal.fromXDR(v, "base64") : v);
     const topics = (ev.topic || []).map(toNative);
-    if (topics[0] !== "pay") continue;
+    if (topics[0] !== "pay" && topics[0] !== "pay_task") continue;
     const data = toNative(ev.value);
     const evMerchant = topics[2]?.toString();
     if (
@@ -251,11 +251,61 @@ export async function verifyPaymentTx({ txHash, contractId, merchant, amountStro
       return {
         ok: true,
         ledger: result.ledger,
-        event: { topics: topics.map(String), amount: String(data.amount), memo: data.memo, spent_today: String(data.spent_today) },
+        event: {
+          kind: topics[0],
+          topics: topics.map(String),
+          amount: String(data.amount),
+          memo: data.memo,
+          spent_today: String(data.spent_today),
+          task_id: data.task_id !== undefined ? String(data.task_id) : null,
+          task_spent: data.task_spent !== undefined ? String(data.task_spent) : null,
+          task_remaining: data.task_remaining !== undefined ? String(data.task_remaining) : null,
+        },
       };
     }
   }
-  return { ok: false, reason: "no matching pay event" };
+  return { ok: false, reason: "no matching pay/pay_task event" };
+}
+
+/** Classify a payment failure. Only a contract error counts as a policy
+ * rejection; RPC/network failures are a distinct demo failure, never a
+ * silent "rejected". */
+export function classifyError(e) {
+  const msg = String(e?.message || e || "");
+  const contract = msg.match(/Error\(Contract, #(\d+)\)/);
+  if (contract) return { kind: "contract", code: Number(contract[1]) };
+  if (/fetch failed|ECONNREFUSED|ECONNRESET|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|socket|network|timeout|timed out|502|503|504|NOT_FOUND|sendTransaction ERROR|getTransaction|simulate .* error: (?!.*Error\(Contract)/i.test(msg)) {
+    return { kind: "network" };
+  }
+  return { kind: "unknown" };
+}
+
+/** Assert an attempted payment was rejected by the deployed contract with
+ * exactly `expectedCode`. Throws a distinct DEMO FAILURE for network/RPC
+ * errors or wrong codes, and POLICY FAILURE if the payment went through. */
+export function assertContractRejection(result, expectedCode, label) {
+  if (result?.networkError) {
+    throw new Error(`DEMO FAILURE (network/RPC) at ${label}: ${result.error}`);
+  }
+  if (!result?.rejected) {
+    throw new Error(`POLICY FAILURE at ${label}: forbidden payment was accepted (tx ${result?.txHash})`);
+  }
+  if (result.code !== expectedCode) {
+    throw new Error(
+      `DEMO FAILURE (wrong rejection code) at ${label}: expected Error(Contract, #${expectedCode}), got ${result.error}`
+    );
+  }
+  return result;
+}
+
+/** Native-XLM SAC balance of any address, in stroops (BigInt). */
+export async function tokenBalance(address) {
+  const bal = await readContract({
+    contractId: NATIVE_SAC,
+    method: "balance",
+    args: [scAddress(address)],
+  });
+  return BigInt(bal);
 }
 
 export const scAddress = (addr) => StellarSdk.Address.fromString(addr).toScVal();

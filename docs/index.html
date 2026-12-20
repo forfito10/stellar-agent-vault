@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>AgentVault — on-chain spending policy for AI agents on Stellar</title>
+<title>AgentVault — shared on-chain task budgets for AI agent teams</title>
 <style>
   body{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;background:#0b1020;color:#e6e9f5;margin:2rem auto;max-width:880px;padding:0 1rem;line-height:1.5}
   h1{font-size:1.5rem;margin-bottom:.25rem} h2{font-size:1.05rem;margin-top:2rem}
@@ -15,12 +15,12 @@
 </head>
 <body>
 <h1>AgentVault</h1>
-<p>On-chain spending policy for AI agents on Stellar. The vault contract enforces per-transaction caps, daily caps, merchant allowlists, expiry and revocation — client code cannot bypass it, and a stolen agent key is worth at most one day's cap.</p>
+<p>AgentVault gives a team of autonomous AI agents one shared, on-chain spending budget for each task. Per-agent caps apply per UTC day until expiry or revocation, on top of the shared task budget — client code cannot bypass either layer.</p>
 <p><a href="https://github.com/forfito10/stellar-agent-vault">GitHub repo</a> · <code>cd app &amp;&amp; npm install &amp;&amp; npm run demo</code> reproduces everything below on testnet.</p>
 
 <div class="card">
   <b>Vault contract (testnet):</b><br>
-  <a id="contract-link" href="https://stellar.expert/explorer/testnet/contract/CAX3CX2CTBFUOMLT77BNXTJ5VGZZ46XX3G3JSBJFVMUJFKHOXT663FXB"><code>CAX3CX2CTBFUOMLT77BNXTJ5VGZZ46XX3G3JSBJFVMUJFKHOXT663FXB</code></a>
+  <a id="contract-link" href="https://stellar.expert/explorer/testnet/contract/CB5UKFDJDJIGU472FLLPJWYTV5QCXGX6FWKXON62DEA6ZLGN7HFTZR2J"><code>CB5UKFDJDJIGU472FLLPJWYTV5QCXGX6FWKXON62DEA6ZLGN7HFTZR2J</code></a>
   <div id="policy" class="muted">loading live policy…</div>
 </div>
 
@@ -30,17 +30,25 @@
   <tbody id="events"><tr><td colspan="5" class="muted">loading…</td></tr></tbody>
 </table></div>
 
-<h2>Policy rejections proven in the demo run</h2>
+<h2>Shared task budget — research procurement</h2>
 <div class="card">
+  <p>Task 1: <b>3 XLM shared by scout + analyst</b>. Scout bought the network snapshot (0.5 XLM), analyst bought fee analytics (0.8 XLM) — <b>1.3 XLM spent, 1.7 XLM remaining</b>, combined into one research report. Owner sees one total task cost, enforced on-chain across both agents.</p>
+  <p class="muted">Live <code>pay_task</code> events below carry the team's running <code>task_spent</code> / <code>task_remaining</code>.</p>
+</div>
+
+<h2>Rejections proven in the demo run</h2>
+<div class="card">
+  <p><span class="bad">✗</span> Re-pay a paid invoice memo → <code>Error(Contract, #17) DuplicateInvoice</code> (+ merchant HTTP 409)</p>
+  <p><span class="bad">✗</span> Pay 2 XLM vs 1.7 XLM shared remaining → <code>Error(Contract, #16) TaskBudgetExceeded</code></p>
   <p><span class="bad">✗</span> Pay 3 XLM (over 2 XLM per-tx cap) → <code>Error(Contract, #8) PerTxCapExceeded</code></p>
   <p><span class="bad">✗</span> Pay non-allowlisted merchant → <code>Error(Contract, #10) MerchantNotAllowed</code></p>
   <p><span class="bad">✗</span> Pay past 5 XLM daily cap → <code>Error(Contract, #9) DailyCapExceeded</code></p>
   <p><span class="bad">✗</span> Pay after owner revoke → <code>Error(Contract, #4) AgentNotFound</code></p>
-  <p class="muted">Rejections are contract errors returned by RPC simulation — they never reach the ledger, which is the point. Run <code>npm run demo</code> to reproduce.</p>
+  <p class="muted">Rejections are RPC-simulation rejections by the deployed contract — the simulation returns the contract error before submission, so they never reach the ledger. The demo asserts each code exactly. Run <code>npm run demo</code> to reproduce.</p>
 </div>
 
 <script>
-const CONTRACT = "CAX3CX2CTBFUOMLT77BNXTJ5VGZZ46XX3G3JSBJFVMUJFKHOXT663FXB";
+const CONTRACT = "CB5UKFDJDJIGU472FLLPJWYTV5QCXGX6FWKXON62DEA6ZLGN7HFTZR2J";
 const RPC = "https://soroban-testnet.stellar.org";
 const EXPLORER = "https://stellar.expert/explorer/testnet";
 
@@ -98,13 +106,14 @@ async function load(){
       const data=ev.value?decodeB64ScVal(ev.value):null;
       const name=String(topics[0]||"event");
       let amount="",extra="";
-      if(name==="pay"&&data){amount=(Number(data.amount)/1e7)+" XLM";extra=`${data.memo} · spent ${(Number(data.spent_today)/1e7)} XLM`}
+      if(name==="pay_task"&&data){amount=(Number(data.amount)/1e7)+" XLM";extra=`task ${data.task_id} · ${data.memo} · task spent ${(Number(data.task_spent)/1e7)} / remaining ${(Number(data.task_remaining)/1e7)} XLM`}
+      else if(name==="pay"&&data){amount=(Number(data.amount)/1e7)+" XLM";extra=`${data.memo} · spent ${(Number(data.spent_today)/1e7)} XLM`}
       else if(data&&typeof data==="object"&&data.amount!==undefined){amount=(Number(data.amount)/1e7)+" XLM"}
       else if(typeof data==="bigint"){amount=(Number(data)/1e7)+" XLM"}
       rows.push(`<tr><td>${name}</td><td>${amount}</td><td>${extra}</td><td>${ev.ledger}</td><td><a href="${EXPLORER}/tx/${ev.txHash}">${ev.txHash.slice(0,10)}…</a></td></tr>`);
     }
     document.getElementById("events").innerHTML=rows.length?rows.reverse().join(""):'<tr><td colspan="5" class="muted">no events in retention window — rerun the demo</td></tr>';
-    document.getElementById("policy").textContent=`Demo policy: per-tx cap 2 XLM · daily cap 5 XLM · merchant allowlist · 7-day expiry · latest ledger ${latest.sequence}. Agent session was revoked at the end of the demo run (by design).`;
+    document.getElementById("policy").textContent=`Shared task budget 3 XLM (scout+analyst) · per-agent per-tx cap 2 XLM · daily cap 5 XLM per UTC day · merchant allowlist · 7-day expiry · latest ledger ${latest.sequence}. Scout session was revoked at the end of the demo run (by design); task 1 remains at 1.3/3 XLM spent.`;
   }catch(e){
     document.getElementById("events").innerHTML=`<tr><td colspan="5" class="bad">RPC error: ${e.message}</td></tr>`;
   }

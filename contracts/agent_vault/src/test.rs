@@ -189,6 +189,141 @@ fn invalid_policies_are_rejected() {
     assert_eq!(bad2, Err(Ok(Error::InvalidPolicy)));
 }
 
+fn setup_two_agents(f: &Fixture) -> Address {
+    let agent2 = Address::generate(&f.env);
+    let merchants = Vec::from_array(&f.env, [f.merchant.clone()]);
+    f.vault
+        .set_agent(&f.agent, &100, &250, &expiry(f), &merchants);
+    f.vault
+        .set_agent(&agent2, &100, &250, &expiry(f), &merchants);
+    agent2
+}
+
+#[test]
+fn shared_task_budget_is_enforced_across_agents() {
+    let f = setup();
+    let agent2 = setup_two_agents(&f);
+    let agents = Vec::from_array(&f.env, [f.agent.clone(), agent2.clone()]);
+    let merchants = Vec::from_array(&f.env, [f.merchant.clone()]);
+    f.vault.create_task(&1, &150, &expiry(&f), &agents, &merchants);
+
+    // Two different agents draw down the same 150 budget.
+    f.vault.pay_task(
+        &f.agent,
+        &1,
+        &f.merchant,
+        &60,
+        &String::from_str(&f.env, "inv-a"),
+    );
+    f.vault.pay_task(
+        &agent2,
+        &1,
+        &f.merchant,
+        &80,
+        &String::from_str(&f.env, "inv-b"),
+    );
+    let task = f.vault.get_task(&1).unwrap();
+    assert_eq!(task.spent, 140);
+    assert_eq!(f.vault.task_remaining(&1), 10);
+    assert_eq!(f.token_client.balance(&f.merchant), 140);
+
+    // 20 fits each agent's own caps, but not the shared remaining 10.
+    let over = f.vault.try_pay_task(
+        &agent2,
+        &1,
+        &f.merchant,
+        &20,
+        &String::from_str(&f.env, "inv-c"),
+    );
+    assert_eq!(over, Err(Ok(Error::TaskBudgetExceeded)));
+    assert_eq!(f.token_client.balance(&f.merchant), 140);
+}
+
+#[test]
+fn task_rejects_duplicate_invoice_and_strangers() {
+    let f = setup();
+    let agent2 = setup_two_agents(&f);
+    let agents = Vec::from_array(&f.env, [f.agent.clone()]);
+    let merchants = Vec::from_array(&f.env, [f.merchant.clone()]);
+    f.vault.create_task(&7, &500, &expiry(&f), &agents, &merchants);
+
+    f.vault.pay_task(
+        &f.agent,
+        &7,
+        &f.merchant,
+        &50,
+        &String::from_str(&f.env, "inv-dup"),
+    );
+    let dup = f.vault.try_pay_task(
+        &f.agent,
+        &7,
+        &f.merchant,
+        &50,
+        &String::from_str(&f.env, "inv-dup"),
+    );
+    assert_eq!(dup, Err(Ok(Error::DuplicateInvoice)));
+
+    // agent2 has a policy but is not on this task.
+    let not_on_task = f.vault.try_pay_task(
+        &agent2,
+        &7,
+        &f.merchant,
+        &10,
+        &String::from_str(&f.env, "inv-z"),
+    );
+    assert_eq!(not_on_task, Err(Ok(Error::AgentNotOnTask)));
+
+    let bad_merchant = f.vault.try_pay_task(
+        &f.agent,
+        &7,
+        &f.stranger,
+        &10,
+        &String::from_str(&f.env, "inv-y"),
+    );
+    assert_eq!(bad_merchant, Err(Ok(Error::MerchantNotAllowed)));
+
+    let missing = f.vault.try_pay_task(
+        &f.agent,
+        &99,
+        &f.merchant,
+        &10,
+        &String::from_str(&f.env, "inv-w"),
+    );
+    assert_eq!(missing, Err(Ok(Error::TaskNotFound)));
+}
+
+#[test]
+fn closed_and_expired_tasks_cannot_spend() {
+    let f = setup();
+    setup_two_agents(&f);
+    let agents = Vec::from_array(&f.env, [f.agent.clone()]);
+    let merchants = Vec::from_array(&f.env, [f.merchant.clone()]);
+    f.vault.create_task(&3, &500, &expiry(&f), &agents, &merchants);
+    f.vault.close_task(&3);
+    let closed = f.vault.try_pay_task(
+        &f.agent,
+        &3,
+        &f.merchant,
+        &10,
+        &String::from_str(&f.env, "inv-closed"),
+    );
+    assert_eq!(closed, Err(Ok(Error::TaskClosed)));
+
+    f.vault.create_task(&4, &500, &expiry(&f), &agents, &merchants);
+    f.env
+        .ledger()
+        .set_timestamp(f.env.ledger().timestamp() + 8 * DAY_SECONDS);
+    let expired = f.vault.try_pay_task(
+        &f.agent,
+        &4,
+        &f.merchant,
+        &10,
+        &String::from_str(&f.env, "inv-exp"),
+    );
+    // Task expiry is checked before the (also expired) agent policy.
+    assert_eq!(expired, Err(Ok(Error::TaskExpired)));
+}
+
 #[test]
 fn owner_can_withdraw() {
     let f = setup();

@@ -3,7 +3,7 @@
     "@stellar/stellar-sdk": "^17.5.0",
     "express": "^4.21.2"
   },
-  "description": "AgentVault demo: x402-style paid API settled through an on-chain Soroban spending-policy vault on Stellar testnet.",
+  "description": "AgentVault: shared on-chain task budgets for AI agent teams on Stellar \u2014 two-agent research procurement settled through a Soroban vault (x402-style paid APIs).",
   "name": "agent-vault-app",
   "private": true,
   "scripts": {
@@ -13,5 +13,5 @@
     "test": "node --test test/*.test.js"
   },
   "type": "module",
-  "version": "0.1.0"
+  "version": "0.2.0"
 }

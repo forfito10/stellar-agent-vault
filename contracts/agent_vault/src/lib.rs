@@ -1,11 +1,15 @@
-//! AgentVault — on-chain spending policy for AI agents on Stellar.
+//! AgentVault — shared on-chain task budgets for teams of AI agents.
 //!
-//! The vault holds funds (a SEP-41 / SAC token, native XLM in the demo).
-//! The owner registers agent sessions with a per-transaction cap, a daily
-//! cap, an expiry, and a merchant allowlist. An agent can only move money
-//! through `pay`, and the contract — not client code — enforces the policy.
-//! A compromised agent key therefore cannot exceed its caps, pay a merchant
-//! that is not allowlisted, or spend after expiry/revocation.
+//! AgentVault gives a team of autonomous AI agents one shared, on-chain
+//! spending budget for each task. The vault holds funds (a SEP-41 / SAC
+//! token, native XLM in the demo). The owner funds a task with a total
+//! budget and registers the agents allowed to spend against it; every
+//! `pay_task` call draws down the same shared remaining budget, so the
+//! owner sees one total task cost instead of N separate agent allowances.
+//! Per-agent sessions (per-transaction cap, daily cap per UTC day until
+//! expiry or revocation, merchant allowlist) still apply on top. An agent
+//! can only move money through `pay` / `pay_task`, and the contract — not
+//! client code — enforces both layers.
 
 #![no_std]
 
@@ -33,6 +37,13 @@ pub enum Error {
     DailyCapExceeded = 9,
     MerchantNotAllowed = 10,
     InvalidPolicy = 11,
+    TaskNotFound = 12,
+    TaskClosed = 13,
+    TaskExpired = 14,
+    AgentNotOnTask = 15,
+    TaskBudgetExceeded = 16,
+    DuplicateInvoice = 17,
+    TaskAlreadyExists = 18,
 }
 
 #[contracttype]
@@ -47,6 +58,21 @@ pub struct AgentPolicy {
     pub merchants: Vec<Address>,
 }
 
+
+/// A shared task budget: several agents spend against one `budget`;
+/// `spent` is the team's total cost for the task so far.
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Task {
+    pub budget: i128,
+    pub spent: i128,
+    pub expiry: u64,
+    pub closed: bool,
+    pub agents: Vec<Address>,
+    pub merchants: Vec<Address>,
+    /// Invoice memos already paid under this task (duplicate-purchase guard).
+    pub paid_memos: Vec<String>,
+}
 
 #[contractevent]
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -101,12 +127,45 @@ pub struct Pay {
     pub spent_today: i128,
 }
 
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct CreateTask {
+    #[topic]
+    pub task_id: u64,
+    pub budget: i128,
+    pub expiry: u64,
+}
+
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct CloseTask {
+    #[topic]
+    pub task_id: u64,
+    pub spent: i128,
+}
+
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct PayTask {
+    #[topic]
+    pub agent: Address,
+    #[topic]
+    pub merchant: Address,
+    pub amount: i128,
+    pub memo: String,
+    pub task_id: u64,
+    pub task_spent: i128,
+    pub task_remaining: i128,
+    pub spent_today: i128,
+}
+
 #[contracttype]
 #[derive(Clone)]
 enum DataKey {
     Owner,
     Token,
     Agent(Address),
+    Task(u64),
 }
 
 #[contract]
@@ -240,44 +299,14 @@ impl AgentVault {
         if amount <= 0 {
             return Err(Error::InvalidAmount);
         }
-        let key = DataKey::Agent(agent.clone());
-        let mut policy: AgentPolicy = env
-            .storage()
-            .persistent()
-            .get(&key)
-            .ok_or(Error::AgentNotFound)?;
-
-        if policy.paused {
-            return Err(Error::AgentPaused);
-        }
-        if env.ledger().timestamp() > policy.expiry {
-            return Err(Error::AgentExpired);
-        }
-        if amount > policy.per_tx_cap {
-            return Err(Error::PerTxCapExceeded);
-        }
-        if !policy.merchants.is_empty() && !policy.merchants.contains(&merchant) {
-            return Err(Error::MerchantNotAllowed);
-        }
-
-        let today = Self::day_bucket(&env);
-        if policy.day_bucket != today {
-            policy.day_bucket = today;
-            policy.spent_today = 0;
-        }
-        if policy.spent_today + amount > policy.daily_cap {
-            return Err(Error::DailyCapExceeded);
-        }
+        let mut policy = Self::checked_policy(&env, &agent, &merchant, amount)?;
 
         let token = Self::token(env.clone())?;
         let vault = env.current_contract_address();
         token::Client::new(&env, &token).transfer(&vault, &merchant, &amount);
 
         policy.spent_today += amount;
-        env.storage().persistent().set(&key, &policy);
-        env.storage()
-            .persistent()
-            .extend_ttl(&key, TTL_THRESHOLD, TTL_EXTEND);
+        Self::store_policy(&env, &agent, &policy);
 
         Pay {
             agent,
@@ -288,6 +317,202 @@ impl AgentVault {
         }
         .publish(&env);
         Ok(())
+    }
+
+    /// Create a shared task budget. Owner only. Every agent in `agents`
+    /// may spend against the same `budget` via `pay_task`; the task's
+    /// remaining budget (budget − spent) is enforced on-chain across all
+    /// of them. An empty `merchants` list means any merchant is allowed.
+    pub fn create_task(
+        env: Env,
+        task_id: u64,
+        budget: i128,
+        expiry: u64,
+        agents: Vec<Address>,
+        merchants: Vec<Address>,
+    ) -> Result<(), Error> {
+        let owner = Self::owner(env.clone())?;
+        owner.require_auth();
+        if budget <= 0 || agents.is_empty() || expiry <= env.ledger().timestamp() {
+            return Err(Error::InvalidPolicy);
+        }
+        let key = DataKey::Task(task_id);
+        if env.storage().persistent().has(&key) {
+            return Err(Error::TaskAlreadyExists);
+        }
+        let task = Task {
+            budget,
+            spent: 0,
+            expiry,
+            closed: false,
+            agents,
+            merchants,
+            paid_memos: Vec::new(&env),
+        };
+        env.storage().persistent().set(&key, &task);
+        env.storage()
+            .persistent()
+            .extend_ttl(&key, TTL_THRESHOLD, TTL_EXTEND);
+        CreateTask {
+            task_id,
+            budget,
+            expiry,
+        }
+        .publish(&env);
+        Ok(())
+    }
+
+    /// Close a task so no further `pay_task` calls can spend against it.
+    pub fn close_task(env: Env, task_id: u64) -> Result<(), Error> {
+        let owner = Self::owner(env.clone())?;
+        owner.require_auth();
+        let key = DataKey::Task(task_id);
+        let mut task: Task = env
+            .storage()
+            .persistent()
+            .get(&key)
+            .ok_or(Error::TaskNotFound)?;
+        task.closed = true;
+        env.storage().persistent().set(&key, &task);
+        CloseTask {
+            task_id,
+            spent: task.spent,
+        }
+        .publish(&env);
+        Ok(())
+    }
+
+    /// Pay a merchant against a shared task budget. Enforces, in order:
+    /// task exists → not closed → not expired → agent is on the task →
+    /// merchant allowed by the task → invoice memo not already paid under
+    /// this task → amount fits the shared remaining budget → the agent's
+    /// own session policy (per-tx cap, daily cap per UTC day, allowlist).
+    pub fn pay_task(
+        env: Env,
+        agent: Address,
+        task_id: u64,
+        merchant: Address,
+        amount: i128,
+        memo: String,
+    ) -> Result<(), Error> {
+        agent.require_auth();
+        if amount <= 0 {
+            return Err(Error::InvalidAmount);
+        }
+        let task_key = DataKey::Task(task_id);
+        let mut task: Task = env
+            .storage()
+            .persistent()
+            .get(&task_key)
+            .ok_or(Error::TaskNotFound)?;
+        if task.closed {
+            return Err(Error::TaskClosed);
+        }
+        if env.ledger().timestamp() > task.expiry {
+            return Err(Error::TaskExpired);
+        }
+        if !task.agents.contains(&agent) {
+            return Err(Error::AgentNotOnTask);
+        }
+        if !task.merchants.is_empty() && !task.merchants.contains(&merchant) {
+            return Err(Error::MerchantNotAllowed);
+        }
+        if task.paid_memos.contains(&memo) {
+            return Err(Error::DuplicateInvoice);
+        }
+        if task.spent + amount > task.budget {
+            return Err(Error::TaskBudgetExceeded);
+        }
+
+        let mut policy = Self::checked_policy(&env, &agent, &merchant, amount)?;
+
+        let token = Self::token(env.clone())?;
+        let vault = env.current_contract_address();
+        token::Client::new(&env, &token).transfer(&vault, &merchant, &amount);
+
+        policy.spent_today += amount;
+        Self::store_policy(&env, &agent, &policy);
+
+        task.spent += amount;
+        task.paid_memos.push_back(memo.clone());
+        let task_remaining = task.budget - task.spent;
+        env.storage().persistent().set(&task_key, &task);
+        env.storage()
+            .persistent()
+            .extend_ttl(&task_key, TTL_THRESHOLD, TTL_EXTEND);
+
+        PayTask {
+            agent,
+            merchant,
+            amount,
+            memo,
+            task_id,
+            task_spent: task.spent,
+            task_remaining,
+            spent_today: policy.spent_today,
+        }
+        .publish(&env);
+        Ok(())
+    }
+
+    /// Read a task (budget, team spent so far, agents, paid memos).
+    pub fn get_task(env: Env, task_id: u64) -> Option<Task> {
+        env.storage().persistent().get(&DataKey::Task(task_id))
+    }
+
+    /// Shared remaining budget for a task (budget − spent).
+    pub fn task_remaining(env: Env, task_id: u64) -> Result<i128, Error> {
+        let task: Task = env
+            .storage()
+            .persistent()
+            .get(&DataKey::Task(task_id))
+            .ok_or(Error::TaskNotFound)?;
+        Ok(task.budget - task.spent)
+    }
+
+    /// Load an agent policy and validate a payment against it (no writes;
+    /// the daily counter is rolled to today in memory only).
+    fn checked_policy(
+        env: &Env,
+        agent: &Address,
+        merchant: &Address,
+        amount: i128,
+    ) -> Result<AgentPolicy, Error> {
+        let key = DataKey::Agent(agent.clone());
+        let mut policy: AgentPolicy = env
+            .storage()
+            .persistent()
+            .get(&key)
+            .ok_or(Error::AgentNotFound)?;
+        if policy.paused {
+            return Err(Error::AgentPaused);
+        }
+        if env.ledger().timestamp() > policy.expiry {
+            return Err(Error::AgentExpired);
+        }
+        if amount > policy.per_tx_cap {
+            return Err(Error::PerTxCapExceeded);
+        }
+        if !policy.merchants.is_empty() && !policy.merchants.contains(merchant) {
+            return Err(Error::MerchantNotAllowed);
+        }
+        let today = Self::day_bucket(env);
+        if policy.day_bucket != today {
+            policy.day_bucket = today;
+            policy.spent_today = 0;
+        }
+        if policy.spent_today + amount > policy.daily_cap {
+            return Err(Error::DailyCapExceeded);
+        }
+        Ok(policy)
+    }
+
+    fn store_policy(env: &Env, agent: &Address, policy: &AgentPolicy) {
+        let key = DataKey::Agent(agent.clone());
+        env.storage().persistent().set(&key, policy);
+        env.storage()
+            .persistent()
+            .extend_ttl(&key, TTL_THRESHOLD, TTL_EXTEND);
     }
 
     /// Read an agent's policy, with the daily counter rolled to today.

@@ -1,76 +1,150 @@
 {
   "network": "stellar:testnet",
-  "started_at": "2026-12-20T18:33:38.742Z",
+  "pitch": "AgentVault gives a team of autonomous AI agents one shared, on-chain spending budget for each task.",
+  "started_at": "2026-12-20T18:50:38.911Z",
   "steps": {
     "deploy": {
-      "contractId": "CAX3CX2CTBFUOMLT77BNXTJ5VGZZ46XX3G3JSBJFVMUJFKHOXT663FXB",
-      "uploadHash": "87cee1c447f09eb9af702ca4e188f2e0c013b978b0de52511ae234fc0e5ec11e",
-      "createHash": "e7b7dc60acd4fe23230b98e24d5cea499504db5e2f4f0377ca9f5590ff516730"
+      "contractId": "CB5UKFDJDJIGU472FLLPJWYTV5QCXGX6FWKXON62DEA6ZLGN7HFTZR2J",
+      "uploadHash": "34dc904e11ec6d0c6add34d1649ed6755cfe4b15afbad1507e56c44df82b6e42",
+      "createHash": "2d36d64e5d5a819c4c3fca6c4daca0873aa7d737c1f7dfa83af66b757602826b"
     },
-    "init": "f36fef91eab292f2a01d5c5d05ee421c07e29757a83072bb74d7c203b241df70",
-    "deposit": "0ad01477720348ad917c18848134da01e2d869e38cd73e093fc2c0712f8c62a9",
-    "set_agent": "c72aa1af49b059e559025912076cfd5022b59c63c7e0dd63430ac0f65d4a18b0",
-    "purchase": {
-      "tx_hash": "64bbb12598647fda63fbe8c1eb866176962f9e4101a919b4b4e8acfb538e3963",
-      "explorer": "https://stellar.expert/explorer/testnet/tx/64bbb12598647fda63fbe8c1eb866176962f9e4101a919b4b4e8acfb538e3963",
-      "brief": {
-        "topic": "stellar-network",
-        "generated_at": "2026-12-20T18:34:13.375Z",
-        "network": "stellar:testnet",
-        "latest_ledger": 6353599,
-        "ledger_closed_at": "2026-12-20T18:34:11Z",
-        "base_fee_stroops": 100,
-        "fee_charged_p50_stroops": "10529",
-        "fee_charged_p99_stroops": "10259285",
-        "note": "Live Horizon data, fetched after on-chain payment verification."
+    "init": "3661f28368d0698e7c5d652387aec34d8b0a2491cf677f1e04766c3e36e34f9c",
+    "deposit": "d3c9002041cf56503832faff73de07a6f03cacf645804465ad5bba1676d54cd4",
+    "set_agents": {
+      "scout": "5f1eafd9eb336b4c44ab891a9c40af0be8baca212b51a12e1f3f3c8389b9ef1b",
+      "analyst": "fdd9924fa1e9cf0582138ed125cc7f962ee9082ff247d164cd57af3c73291ed3"
+    },
+    "create_task": "ccc682eb1f67d360eda37787490bb836ed42b9ee5e85221d43b210c4c5355e00",
+    "research_procurement": {
+      "question": "Is Stellar testnet congested right now, and what fee should a time-sensitive transaction budget?",
+      "purchases": [
+        {
+          "buyer": "scout",
+          "buyer_address": "GCGVSGIB72OOVIRJGCMABHKM5WX6HQGXABBYAHO7PUPSXDHIMMXHCO3A",
+          "provider": "snapshot-co",
+          "product": "network-snapshot",
+          "cost_xlm": "0.5",
+          "invoice_id": "inv-cf38007c",
+          "tx_hash": "e4e8addb6a09ed09a5b409de70e1623ada5a7406569deef4eabfac4013733c0e",
+          "explorer": "https://stellar.expert/explorer/testnet/tx/e4e8addb6a09ed09a5b409de70e1623ada5a7406569deef4eabfac4013733c0e",
+          "rationale": "cheapest product covering latest_ledger, fee_p50, fee_p99"
+        },
+        {
+          "buyer": "analyst",
+          "buyer_address": "GCWVWQDFGMBTVABTWISI6IGFCNZSSPI6G3VHISLRGMT2IQVF43ULK5AB",
+          "provider": "feescope",
+          "product": "fee-capacity-analytics",
+          "cost_xlm": "0.8",
+          "invoice_id": "inv-bd4a2f84",
+          "tx_hash": "9ccf45d31bb152088d8d4d556b11d419114a05875b5691220b86ea3e3fd6cb4c",
+          "explorer": "https://stellar.expert/explorer/testnet/tx/9ccf45d31bb152088d8d4d556b11d419114a05875b5691220b86ea3e3fd6cb4c",
+          "rationale": "only product covering fee_distribution, congestion_signal, inclusion_guidance"
+        }
+      ],
+      "report_answer": {
+        "latest_ledger": 6353806,
+        "ledger_closed_at": "2026-12-20T18:51:26Z",
+        "fee_p50_stroops": "9994",
+        "fee_p99_stroops": "30903542",
+        "congestion_signal": "tail-fee-spike",
+        "inclusion_guidance": "p99 fee is >10x p50: budget surge fees for time-sensitive txs",
+        "avg_tx_per_ledger": 22.5,
+        "avg_capacity_usage": 0,
+        "verdict": "Tail-fee spike: p99 30903542 stroops is >10x p50 9994; budget surge fees."
+      },
+      "total_cost_xlm": "1.3",
+      "task_budget_xlm": "3",
+      "task_spent_xlm": "1.3",
+      "task_remaining_xlm": "1.7"
+    },
+    "duplicate_blocked": {
+      "merchant_reclaim_http": 409,
+      "contract_repay": {
+        "rejected": true,
+        "code": 17,
+        "error": "Error(Contract, #17)",
+        "detail": "HostError: Error(Contract, #17)",
+        "txHash": null,
+        "kind": "rpc-simulation-rejection"
       }
+    },
+    "shared_budget_rejection": {
+      "rejected": true,
+      "code": 16,
+      "error": "Error(Contract, #16)",
+      "detail": "HostError: Error(Contract, #16)",
+      "txHash": null,
+      "kind": "rpc-simulation-rejection"
     },
     "rejections": {
       "over_cap": {
         "rejected": true,
-        "error": "HostError: Error(Contract, #8)",
-        "txHash": null
+        "code": 8,
+        "error": "Error(Contract, #8)",
+        "detail": "HostError: Error(Contract, #8)",
+        "txHash": null,
+        "kind": "rpc-simulation-rejection"
       },
       "non_allowlisted": {
         "rejected": true,
-        "error": "HostError: Error(Contract, #10)",
-        "txHash": null
+        "code": 10,
+        "error": "Error(Contract, #10)",
+        "detail": "HostError: Error(Contract, #10)",
+        "txHash": null,
+        "kind": "rpc-simulation-rejection"
       },
       "after_revoke": {
         "rejected": true,
-        "error": "HostError: Error(Contract, #4)",
-        "txHash": null
+        "code": 4,
+        "error": "Error(Contract, #4)",
+        "detail": "HostError: Error(Contract, #4)",
+        "txHash": null,
+        "kind": "rpc-simulation-rejection"
       }
     },
     "daily_cap": {
       "fill1": {
         "rejected": false,
-        "txHash": "eb6bdc91b51408cb14c6b6d866963fc8fe54aa8b022a2998c432067e693375fa",
-        "explorer": "https://stellar.expert/explorer/testnet/tx/eb6bdc91b51408cb14c6b6d866963fc8fe54aa8b022a2998c432067e693375fa"
+        "txHash": "2b006a2f55323238815abce3407cd2d59e6aa6f00555aab0b20ccfb9875d3880",
+        "explorer": "https://stellar.expert/explorer/testnet/tx/2b006a2f55323238815abce3407cd2d59e6aa6f00555aab0b20ccfb9875d3880"
       },
       "fill2": {
         "rejected": false,
-        "txHash": "2e474f3cd378438a9ba3a1f0d3dc3be44d1b525a89253e15275e61a9818c5b0b",
-        "explorer": "https://stellar.expert/explorer/testnet/tx/2e474f3cd378438a9ba3a1f0d3dc3be44d1b525a89253e15275e61a9818c5b0b"
+        "txHash": "46f756422e5a29a02c146174eb8c714fedac4113fce7d942c27bc9712879191d",
+        "explorer": "https://stellar.expert/explorer/testnet/tx/46f756422e5a29a02c146174eb8c714fedac4113fce7d942c27bc9712879191d"
       },
       "over_daily": {
         "rejected": true,
-        "error": "HostError: Error(Contract, #9)",
-        "txHash": null
+        "code": 9,
+        "error": "Error(Contract, #9)",
+        "detail": "HostError: Error(Contract, #9)",
+        "txHash": null,
+        "kind": "rpc-simulation-rejection"
       }
     },
-    "revoke": "ef44f7ad039e0828b77f803cb86a655bf400e04602054a32953ab55ed00aecdf"
+    "revoke": "27ff1b60d638cae0fbd5c695b0ea5796c92d9c8fdca98970dbb91bde9eaeb29f"
   },
   "accounts": {
     "owner": "GDYOTRIWPL5GMAMMZZDDYDHNMFOG2QD4B4UMZS3UXTYZKG3PVTCRS7SY",
-    "agent": "GCGVSGIB72OOVIRJGCMABHKM5WX6HQGXABBYAHO7PUPSXDHIMMXHCO3A",
-    "merchant": "GD4DQXSCS3YTYSK4RVWMDWT4ELL4W3BAYDNU4XO56YGF4M7NAHLICJHT",
+    "scout": "GCGVSGIB72OOVIRJGCMABHKM5WX6HQGXABBYAHO7PUPSXDHIMMXHCO3A",
+    "analyst": "GCWVWQDFGMBTVABTWISI6IGFCNZSSPI6G3VHISLRGMT2IQVF43ULK5AB",
+    "merchantA_snapshot_co": "GD4DQXSCS3YTYSK4RVWMDWT4ELL4W3BAYDNU4XO56YGF4M7NAHLICJHT",
+    "merchantB_feescope": "GDIGJMDABPXPSP5LF75J7UU42LEAOAPL4AMPOCLDV3CYSAE5KODCKIIG",
     "stranger": "GDFQWD3TYTK7O3NDSCWS3AYL7IMJIF4IV5HL2IDWGWGFE7BTRYCNWYJW"
   },
-  "contract_id": "CAX3CX2CTBFUOMLT77BNXTJ5VGZZ46XX3G3JSBJFVMUJFKHOXT663FXB",
-  "contract_explorer": "https://stellar.expert/explorer/testnet/contract/CAX3CX2CTBFUOMLT77BNXTJ5VGZZ46XX3G3JSBJFVMUJFKHOXT663FXB",
+  "contract_id": "CB5UKFDJDJIGU472FLLPJWYTV5QCXGX6FWKXON62DEA6ZLGN7HFTZR2J",
+  "contract_explorer": "https://stellar.expert/explorer/testnet/contract/CB5UKFDJDJIGU472FLLPJWYTV5QCXGX6FWKXON62DEA6ZLGN7HFTZR2J",
   "native_sac": "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC",
-  "vault_balance_xlm": "95.5",
-  "finished_at": "2026-12-20T18:34:27.653Z",
-  "verdict": "PASS: purchase settled on-chain; over-cap, non-allowlisted and revoked payments rejected by the contract"
+  "reconciliation": {
+    "vault_balance_xlm": "94.7",
+    "vault_outflow_xlm": "5.3",
+    "merchantA_inflow_xlm": "4.5",
+    "merchantB_inflow_xlm": "0.8",
+    "task_spent_xlm": "1.3",
+    "task_remaining_xlm": "1.7",
+    "verdict": "reconciled to the stroop: vault outflow = merchant inflows = task spend + session fills"
+  },
+  "vault_balance_xlm": "94.7",
+  "finished_at": "2026-12-20T18:51:52.083Z",
+  "verdict": "PASS: two agents procured research from two providers out of one shared on-chain task budget (1.3/3 XLM, 1.7 remaining); duplicate purchase blocked (409 + #17); shared-budget overflow #16; session rejections #8/#10/#9/#4 asserted exactly; balances reconciled to the stroop. All rejections are RPC-simulation rejections by the deployed contract."
 }

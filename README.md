@@ -1,34 +1,47 @@
-# AgentVault — on-chain spending policy for AI agents on Stellar
+# AgentVault — shared on-chain task budgets for AI agent teams on Stellar
 
 **Built for Stellar Hacks: Full Orbit (DoraHacks), December 2026. Stellar testnet, no real funds.**
 
-AI agents are getting wallets. The open question is who stops an agent — buggy, prompt-injected, or key-compromised — from draining them. Most agent-payment stacks put spend limits in client code. Client code can be bypassed by whoever holds the agent's key.
+**AgentVault gives a team of autonomous AI agents one shared, on-chain spending budget for each task.**
 
-AgentVault moves the limit into a Soroban contract. The vault holds the funds; the owner registers agent sessions with a **per-transaction cap, a daily cap, an expiry, and a merchant allowlist**; the agent can only pay through the contract's `pay` function, which enforces the policy on-chain and emits a receipt event. The owner can pause or revoke a session instantly. A stolen agent key is worth at most one day's cap, to allowlisted merchants only, until expiry.
+AI agents are getting wallets, and agent *teams* are getting budgets. The usual setup gives every agent its own allowance in client code — so the owner cannot answer the simplest question: "what did this task cost in total, and how much is left?" Client-side limits can also be bypassed by whoever holds an agent's key.
+
+AgentVault moves both answers into a Soroban contract. The owner funds a **task** with one total budget and registers the agents allowed to spend against it. Every `pay_task` call draws down the same shared remaining budget, enforced on-chain across all agents, and emits a receipt with the team's running task total. Per-agent session policy still applies on top: a per-transaction cap, a daily cap **per UTC day until expiry or revocation**, an expiry, and a merchant allowlist. The owner can pause or revoke any session, or close the task, instantly. A stolen agent key is worth at most the daily cap per UTC day until expiry or revocation — and never more than the task's shared remaining budget.
 
 ## What runs today (verified on testnet)
 
-- **Soroban vault contract** (`contracts/agent_vault`): deposit/withdraw, agent session policies, policy-enforced `pay`, pause/revoke, receipt events. 8 unit tests pass (`cargo test`).
-- **Paid API seller** (`app/src/seller.js`): x402-style flow — unpaid requests get `HTTP 402` with payment terms; the resource (a live Stellar network snapshot from Horizon) is released only after the seller verifies the vault's `pay` event on-chain via Soroban RPC `getEvents`. Invoices are single-claim (replay-protected).
-- **Buyer agent** (`app/src/agent.js`): reads the 402 challenge, pays through its vault session, claims the resource. The agent holds no spendable balance of its own.
-- **One-command demo** (`app/src/demo.js`): bootstraps keys, Friendbot funding, contract deployment, policy setup, a real purchase, and four policy rejections — then writes `evidence.json`.
+- **Soroban vault contract** (`contracts/agent_vault`): deposit/withdraw, agent session policies, **shared task budgets** (`create_task` / `pay_task` / `close_task` / `task_remaining`), duplicate-invoice rejection on-chain, pause/revoke, receipt events. 11 unit tests pass (`cargo test`).
+- **Autonomous research procurement** (`app/src/research-agent.js`): a two-agent team (scout + analyst) answers one research question by buying complementary data products from two providers, paying from the one shared task budget, and combining them into a final report with per-purchase cost, total, and remaining budget.
+- **Two research providers** (`app/src/research-providers.js`): Snapshot Co (0.5 XLM, live network snapshot) and FeeScope (0.8 XLM, fee/capacity analytics over recent ledgers) — different outputs, different merchant accounts, both gated by the same middleware.
+- **Reusable merchant middleware** (`app/src/require-vault-payment.js`): `requireVaultPayment` turns any Express route into an x402-style paid resource — 402 challenge with a single-claim invoice, on-chain `pay`/`pay_task` event verification via Soroban RPC `getEvents`, replay protection. The standalone seller and both research providers use it unchanged.
+- **One-command demo** (`app/src/demo.js`): bootstraps keys, Friendbot funding, fresh contract deployment, two agent sessions, a 3 XLM shared task budget, the research procurement, duplicate/shared-budget/session rejections with exact error codes asserted, and automatic balance reconciliation to the stroop — then writes `evidence.json`.
 
-### On-chain evidence (Stellar testnet)
+### On-chain evidence (Stellar testnet, latest run 2026-12-20)
 
 | Artifact | Value |
 | --- | --- |
-| AgentVault contract | [`CAX3CX2CTBFUOMLT77BNXTJ5VGZZ46XX3G3JSBJFVMUJFKHOXT663FXB`](https://stellar.expert/explorer/testnet/contract/CAX3CX2CTBFUOMLT77BNXTJ5VGZZ46XX3G3JSBJFVMUJFKHOXT663FXB) |
+| AgentVault contract | [`CB5UKFDJDJIGU472FLLPJWYTV5QCXGX6FWKXON62DEA6ZLGN7HFTZR2J`](https://stellar.expert/explorer/testnet/contract/CB5UKFDJDJIGU472FLLPJWYTV5QCXGX6FWKXON62DEA6ZLGN7HFTZR2J) |
 | Native XLM SAC | `CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC` |
-| WASM upload tx | [`87cee1c4…ec11e`](https://stellar.expert/explorer/testnet/tx/87cee1c447f09eb9af702ca4e188f2e0c013b978b0de52511ae234fc0e5ec11e) |
-| Contract create tx | [`e7b7dc60…16730`](https://stellar.expert/explorer/testnet/tx/e7b7dc60acd4fe23230b98e24d5cea499504db5e2f4f0377ca9f5590ff516730) |
-| Deposit 100 XLM | [`0ad01477…c62a9`](https://stellar.expert/explorer/testnet/tx/0ad01477720348ad917c18848134da01e2d869e38cd73e093fc2c0712f8c62a9) |
-| Agent purchase (0.5 XLM brief) | [`64bbb125…e3963`](https://stellar.expert/explorer/testnet/tx/64bbb12598647fda63fbe8c1eb866176962f9e4101a919b4b4e8acfb538e3963) |
-| Daily-cap fill payments | [`eb6bdc91…375fa`](https://stellar.expert/explorer/testnet/tx/eb6bdc91b51408cb14c6b6d866963fc8fe54aa8b022a2998c432067e693375fa), [`2e474f3c…8c5b0b`](https://stellar.expert/explorer/testnet/tx/2e474f3cd378438a9ba3a1f0d3dc3be44d1b525a89253e61a9818c5b0b) |
-| Revoke tx | [`ef44f7ad…ecdf`](https://stellar.expert/explorer/testnet/tx/ef44f7ad039e0828b77f803cb86a655bf400e04602054a32953ab55ed00aecdf) |
+| WASM upload tx | [`34dc904e…b6e42`](https://stellar.expert/explorer/testnet/tx/34dc904e11ec6d0c6add34d1649ed6755cfe4b15afbad1507e56c44df82b6e42) |
+| Contract create tx | [`2d36d64e…2826b`](https://stellar.expert/explorer/testnet/tx/2d36d64e5d5a819c4c3fca6c4daca0873aa7d737c1f7dfa83af66b757602826b) |
+| Deposit 100 XLM | [`d3c90020…54cd4`](https://stellar.expert/explorer/testnet/tx/d3c9002041cf56503832faff73de07a6f03cacf645804465ad5bba1676d54cd4) |
+| Create shared task (3 XLM, scout+analyst) | [`ccc682eb…55e00`](https://stellar.expert/explorer/testnet/tx/ccc682eb1f67d360eda37787490bb836ed42b9ee5e85221d43b210c4c5355e00) |
+| Scout buys snapshot (0.5 XLM, task) | [`e4e8addb…33c0e`](https://stellar.expert/explorer/testnet/tx/e4e8addb6a09ed09a5b409de70e1623ada5a7406569deef4eabfac4013733c0e) |
+| Analyst buys fee analytics (0.8 XLM, task) | [`9ccf45d3…6cb4c`](https://stellar.expert/explorer/testnet/tx/9ccf45d31bb152088d8d4d556b11d419114a05875b5691220b86ea3e3fd6cb4c) |
+| Daily-cap fill payments | [`2b006a2f…d3880`](https://stellar.expert/explorer/testnet/tx/2b006a2f55323238815abce3407cd2d59e6aa6f00555aab0b20ccfb9875d3880), [`46f75642…9191d`](https://stellar.expert/explorer/testnet/tx/46f756422e5a29a02c146174eb8c714fedac4113fce7d942c27bc9712879191d) |
+| Revoke scout tx | [`27ff1b60…eb29f`](https://stellar.expert/explorer/testnet/tx/27ff1b60d638cae0fbd5c695b0ea5796c92d9c8fdca98970dbb91bde9eaeb29f) |
 
-Policy rejections surface as contract errors (the RPC simulation rejects them before submission, so there is no tx hash — the error codes are the receipt): over per-tx cap → `Error(Contract, #8)`, non-allowlisted merchant → `#10`, over daily cap → `#9`, revoked agent → `#4`. Full machine-readable evidence: [`evidence.json`](./evidence.json). WASM sha256: `6828afd4da0f20b43ca4faef26596b1092e9b6c4bac09cebf069b3082c50a9f1` (prebuilt at `contracts/agent_vault.wasm`, rebuildable from source).
+Research outcome in that run: task spent **1.3 / 3 XLM, 1.7 XLM remaining**; final report answered *"Is Stellar testnet congested right now?"* with live Horizon data (latest ledger 6353806, fee p50 9994 stroops, p99 30903542 stroops). Final vault balance **94.7 XLM**, reconciled to the stroop: vault outflow 5.3 XLM = Snapshot Co inflow 4.5 + FeeScope inflow 0.8.
 
-Demo policy used above: per-tx cap 2 XLM, daily cap 5 XLM, merchant allowlist = [demo merchant], 7-day expiry. Final vault balance 95.5 XLM = 100 − 0.5 (brief) − 2 − 2 (daily-cap fills).
+Rejections are **RPC-simulation rejections by the deployed contract**: the Soroban RPC simulation returns the contract error before submission, so rejected payments never reach the ledger and have no tx hash by design — the asserted error codes are the receipt. The demo asserts each code exactly, and treats RPC/network failures as a distinct demo failure, never as a rejection:
+
+- duplicate invoice memo under the same task → `Error(Contract, #17)` (plus merchant HTTP 409 on re-claim)
+- payment beyond the shared remaining task budget → `#16`
+- over per-tx cap → `#8` · non-allowlisted merchant → `#10` · over daily cap → `#9` · revoked agent → `#4`
+
+Full machine-readable evidence: [`evidence.json`](./evidence.json). WASM sha256: `aadf18f0bd728ff5fb6cc623278011d037bd2acb9bbdea3fad3218b143cda4b6` (prebuilt at `contracts/agent_vault.wasm`, rebuildable from source; CI builds it from source on every push).
+
+Demo policy used above: per-tx cap 2 XLM, daily cap 5 XLM per UTC day, merchant allowlist = [Snapshot Co, FeeScope], 7-day expiry; task budget 3 XLM shared by scout+analyst.
 
 ## How to run
 
@@ -40,7 +53,14 @@ npm install
 npm run demo
 ```
 
-That single command: generates throwaway testnet keys in `app/.keys/` (0600, gitignored), funds them via Friendbot, deploys the vault, deposits 100 testnet XLM, registers the agent policy, starts the seller, buys a brief, proves the four rejections, revokes the agent, and writes `evidence.json`. Expect `DEMO PASS` in about a minute.
+That single command: generates throwaway testnet keys in `app/.keys/` (0600, gitignored), funds them via Friendbot, deploys a fresh vault from the committed WASM, deposits 100 testnet XLM, registers two agent sessions, creates the shared task budget, starts the research marketplace, runs the two-agent procurement, proves the rejections above, revokes the scout, reconciles balances, and writes `evidence.json`. Expect `DEMO PASS` in about a minute.
+
+Tests (also run in GitHub Actions on every push):
+
+```bash
+cd contracts/agent_vault && cargo test   # 11 contract unit tests
+cd app && npm test                       # app unit + invoice->resource integration tests
+```
 
 Run the seller standalone afterwards (dashboard at `/`, live state at `/api/state`):
 
@@ -61,35 +81,46 @@ cp target/wasm32v1-none/release/agent_vault.wasm ../agent_vault.wasm
 
 ```
 Owner ──deposit──▶ ┌─────────────┐ ◀──set_agent(policy)── Owner
-                   │ AgentVault  │        per-tx cap · daily cap · expiry · allowlist
-Agent ──pay()────▶ │  (Soroban)  │──transfer──▶ Merchant
+                   │ AgentVault  │        per-tx cap · daily cap/UTC day · expiry · allowlist
+Owner ─create_task▶│  (Soroban)  │        ONE shared budget for the whole agent team
+Scout ──pay_task─▶ │             │──transfer──▶ Snapshot Co (0.5 XLM)
+Analyst ─pay_task▶ │             │──transfer──▶ FeeScope    (0.8 XLM)
                    └─────────────┘
-                          │ Pay event (agent, merchant, amount, memo, spent_today)
-Seller API ──402 challenge──▶ Agent ──pay tx hash──▶ Seller verifies event via RPC getEvents ──▶ resource
+                          │ PayTask event (agent, merchant, amount, memo, task_spent, task_remaining)
+Provider ──402 challenge──▶ Agent ──pay tx hash──▶ requireVaultPayment verifies event via RPC ──▶ resource
 ```
 
-- `pay` checks, in order: agent exists → not paused → not expired → amount ≤ per-tx cap → merchant allowlisted (empty allowlist = any merchant) → daily counter (UTC day bucket) + amount ≤ daily cap → SAC transfer → counter update → `Pay` event.
-- The seller never trusts the client's claim: it re-reads the transaction and its `Pay` event from Soroban RPC and matches contract, merchant, amount, and invoice memo before delivering. Each invoice can be claimed once.
+- `pay_task` checks, in order: task exists → not closed → not expired → agent is on the task → merchant allowed by the task → invoice memo not already paid under this task → amount fits the **shared remaining budget** → the agent's own session policy (paused/expiry/per-tx cap/allowlist/daily cap per UTC day) → SAC transfer → task + daily counters update → `PayTask` event with the team's running total and remaining budget.
+- `pay` (plain session payment) enforces the same session policy without a task.
+- Merchants never trust the client's claim: `requireVaultPayment` re-reads the transaction's `pay`/`pay_task` event from Soroban RPC and matches contract, merchant, amount, and invoice memo before delivering. Each invoice can be claimed once, and the contract additionally rejects a second task payment with the same memo.
 - Amounts are i128 stroops end-to-end; the demo prices in native XLM via the SAC so no trustlines are needed.
 
 ## Honest scope
 
 - This is a hackathon build, **not audited**. Do not use with real funds.
-- The paid resource is a live Horizon network snapshot — real data, deliberately simple content; the product is the policy layer, not the brief.
-- Daily-cap buckets reset on UTC day boundaries (ledger timestamp / 86400).
-- The 402 flow follows the x402 shape (challenge → pay → retry with proof) but settles through the vault contract rather than a facilitator; it is not wire-compatible with `@x402/stellar` facilitators today. MPP/x402 facilitator compatibility is the obvious next step, along with USDC pricing and session-key delegation.
+- The paid resources are live Horizon data products (network snapshot; fee/capacity analytics) — real data, deliberately simple content; the product is the shared-budget + policy layer and the merchant middleware, not the data itself.
+- Daily-cap buckets reset on UTC day boundaries (ledger timestamp / 86400); the cap applies per UTC day until expiry or revocation.
+- The 402 flow follows the x402 shape (challenge → pay → retry with proof) and is labeled **x402-style**: it settles through the vault contract rather than a facilitator and is not wire-compatible with `@x402/stellar` facilitators today. MPP/x402 facilitator compatibility is the obvious next step, along with USDC pricing and session-key delegation.
+- Duplicate-invoice memos are stored per task on-chain (a Vec in the task record) — right for task-scale invoice counts, not a global invoice registry.
 - Testnet state resets periodically; rerun `npm run demo` to regenerate fresh evidence.
 
 ## Layout
 
 ```
-contracts/agent_vault/   Soroban contract (Rust) + unit tests
+contracts/agent_vault/      Soroban contract (Rust) + 11 unit tests
 contracts/agent_vault.wasm  prebuilt WASM used by the demo
-app/src/stellar.js       testnet helpers: keys, deploy, invoke, event verification
-app/src/seller.js        paid API + dashboard
-app/src/agent.js         buyer agent
-app/src/demo.js          one-command end-to-end proof
-evidence.json            latest verified testnet run
+app/src/stellar.js          testnet helpers: keys, deploy, invoke, event verification, error classification
+app/src/require-vault-payment.js  reusable merchant middleware (402 + on-chain verify)
+app/src/research-providers.js     Snapshot Co + FeeScope marketplace (two merchants, one middleware)
+app/src/research-agent.js         two-agent autonomous research procurement
+app/src/seller.js           standalone paid API + dashboard (same middleware)
+app/src/agent.js            buyer agents (pay / pay_task)
+app/src/demo.js             one-command end-to-end proof with reconciliation
+app/test/                   unit + invoice->resource integration tests
+.github/workflows/ci.yml    contract tests + WASM build + app tests on every push
+evidence.json               latest verified testnet run
+docs/index.html             live testnet explorer (GitHub Pages)
+docs/demo-video.mp4         90-second demo walkthrough
 ```
 
 ## License
