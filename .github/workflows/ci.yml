@@ -8,6 +8,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '20'
+      - name: Install app deps
+        working-directory: app
+        run: npm ci
       - name: App tests
         working-directory: app
         run: npm test
