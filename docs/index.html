@@ -88,9 +88,9 @@ async function load(){
   try{
     const latest=await rpcCall("getLatestLedger",{});
     let result=null;
-    for(const back of [100000,20000,2000]){
+    for(const back of [2000,20000,100000]){
       result=await rpcCall("getEvents",{startLedger:Math.max(1,latest.sequence-back),filters:[{type:"contract",contractIds:[CONTRACT]}],limit:100});
-      if(result&&result.events)break;
+      if(result&&result.events&&result.events.length)break;
     }
     const rows=[];
     for(const ev of (result.events||[])){
