@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AgentVault — on-chain spending policy for AI agents on Stellar</title>
+<style>
+  body{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;background:#0b1020;color:#e6e9f5;margin:2rem auto;max-width:880px;padding:0 1rem;line-height:1.5}
+  h1{font-size:1.5rem;margin-bottom:.25rem} h2{font-size:1.05rem;margin-top:2rem}
+  a{color:#7dd3fc} .card{background:#141a33;border:1px solid #26305c;border-radius:10px;padding:1rem;margin:1rem 0}
+  .ok{color:#4ade80}.bad{color:#f87171} code{word-break:break-all} table{border-collapse:collapse;width:100%}
+  td,th{border-bottom:1px solid #26305c;padding:.4rem .5rem;text-align:left;font-size:.9rem}
+  .muted{color:#94a3b8}
+</style>
+</head>
+<body>
+<h1>AgentVault</h1>
+<p>On-chain spending policy for AI agents on Stellar. The vault contract enforces per-transaction caps, daily caps, merchant allowlists, expiry and revocation — client code cannot bypass it, and a stolen agent key is worth at most one day's cap.</p>
+<p><a href="https://github.com/forfito10/stellar-agent-vault">GitHub repo</a> · <code>cd app &amp;&amp; npm install &amp;&amp; npm run demo</code> reproduces everything below on testnet.</p>
+
+<div class="card">
+  <b>Vault contract (testnet):</b><br>
+  <a id="contract-link" href="https://stellar.expert/explorer/testnet/contract/CAX3CX2CTBFUOMLT77BNXTJ5VGZZ46XX3G3JSBJFVMUJFKHOXT663FXB"><code>CAX3CX2CTBFUOMLT77BNXTJ5VGZZ46XX3G3JSBJFVMUJFKHOXT663FXB</code></a>
+  <div id="policy" class="muted">loading live policy…</div>
+</div>
+
+<h2>Live payment events (Soroban RPC getEvents)</h2>
+<div class="card"><table>
+  <thead><tr><th>Event</th><th>Amount</th><th>Memo / spent today</th><th>Ledger</th><th>Tx</th></tr></thead>
+  <tbody id="events"><tr><td colspan="5" class="muted">loading…</td></tr></tbody>
+</table></div>
+
+<h2>Policy rejections proven in the demo run</h2>
+<div class="card">
+  <p><span class="bad">✗</span> Pay 3 XLM (over 2 XLM per-tx cap) → <code>Error(Contract, #8) PerTxCapExceeded</code></p>
+  <p><span class="bad">✗</span> Pay non-allowlisted merchant → <code>Error(Contract, #10) MerchantNotAllowed</code></p>
+  <p><span class="bad">✗</span> Pay past 5 XLM daily cap → <code>Error(Contract, #9) DailyCapExceeded</code></p>
+  <p><span class="bad">✗</span> Pay after owner revoke → <code>Error(Contract, #4) AgentNotFound</code></p>
+  <p class="muted">Rejections are contract errors returned by RPC simulation — they never reach the ledger, which is the point. Run <code>npm run demo</code> to reproduce.</p>
+</div>
+
+<script>
+const CONTRACT = "CAX3CX2CTBFUOMLT77BNXTJ5VGZZ46XX3G3JSBJFVMUJFKHOXT663FXB";
+const RPC = "https://soroban-testnet.stellar.org";
+const EXPLORER = "https://stellar.expert/explorer/testnet";
+
+// --- minimal ScVal XDR decoder (subset: symbol, string, i128, u64, bool, vec, map, address) ---
+function b64ToBytes(b64){const bin=atob(b64);const out=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)out[i]=bin.charCodeAt(i);return out}
+class Reader{constructor(bytes){this.b=bytes;this.o=0}
+  u32(){const v=(this.b[this.o]<<24)|(this.b[this.o+1]<<16)|(this.b[this.o+2]<<8)|this.b[this.o+3];this.o+=4;return v>>>0}
+  i64(){let v=0n;for(let i=0;i<8;i++)v=(v<<8n)|BigInt(this.b[this.o+i]);this.o+=8;return v>=(1n<<63n)?v-(1n<<64n):v}
+  u64(){let v=0n;for(let i=0;i<8;i++)v=(v<<8n)|BigInt(this.b[this.o+i]);this.o+=8;return v}
+  bytes(n){const out=this.b.slice(this.o,this.o+n);this.o+=n+((4-(n%4))%4);return out}
+  str(){const n=this.u32();const raw=this.bytes(n);return new TextDecoder().decode(raw)}
+}
+function decodeScVal(r){
+  const t=r.u32();
+  switch(t){
+    case 0: return r.u32()!==0;               // bool
+    case 5: return r.u64();                    // u64
+    case 10: {const hi=r.i64();const lo=r.u64();return (hi<<64n)|lo} // i128
+    case 14: return r.str();                   // string
+    case 15: return r.str();                   // symbol
+    case 16: {const n=r.u32();const out=[];for(let i=0;i<n;i++)out.push(decodeScVal(r));return out} // vec
+    case 17: {const n=r.u32();const out={};for(let i=0;i<n;i++){const k=decodeScVal(r);out[String(k)]=decodeScVal(r)}return out} // map
+    case 18: {const kind=r.u32();const raw=r.bytes(32);return strkey(kind===0?48:16,raw)} // address
+    default: return `<scval type ${t}>`;
+  }
+}
+// --- strkey (base32 + CRC16-XMODEM) ---
+const B32="ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+function crc16(bytes){let crc=0;for(const b of bytes){crc^=b<<8;for(let i=0;i<8;i++)crc=(crc&0x8000)?((crc<<1)^0x1021):(crc<<1);crc&=0xffff}return crc}
+function strkey(version,payload){
+  const data=new Uint8Array(1+payload.length+2);data[0]=version;data.set(payload,1);
+  const crc=crc16(data.slice(0,1+payload.length));data[1+payload.length]=crc&0xff;data[2+payload.length]=(crc>>8)&0xff;
+  let out="",bits=0,val=0;
+  for(const b of data){val=(val<<8)|b;bits+=8;while(bits>=5){out+=B32[(val>>(bits-5))&31];bits-=5}}
+  if(bits>0)out+=B32[(val<<(5-bits))&31];
+  return out;
+}
+function decodeB64ScVal(b64){return decodeScVal(new Reader(b64ToBytes(b64)))}
+
+async function rpcCall(method,params){
+  const res=await fetch(RPC,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({jsonrpc:"2.0",id:1,method,params})});
+  const json=await res.json();return json.result;
+}
+async function load(){
+  try{
+    const latest=await rpcCall("getLatestLedger",{});
+    const start=Math.max(1,latest.sequence-200000);
+    const result=await rpcCall("getEvents",{startLedger:start,filters:[{type:"contract",contractIds:[CONTRACT]}],limit:100});
+    const rows=[];
+    for(const ev of (result.events||[])){
+      const topics=(ev.topic||[]).map(decodeB64ScVal);
+      const data=ev.value?decodeB64ScVal(ev.value):null;
+      const name=String(topics[0]||"event");
+      let amount="",extra="";
+      if(name==="pay"&&data){amount=(Number(data.amount)/1e7)+" XLM";extra=`${data.memo} · spent ${(Number(data.spent_today)/1e7)} XLM`}
+      else if(data&&typeof data==="object"&&data.amount!==undefined){amount=(Number(data.amount)/1e7)+" XLM"}
+      else if(typeof data==="bigint"){amount=(Number(data)/1e7)+" XLM"}
+      rows.push(`<tr><td>${name}</td><td>${amount}</td><td>${extra}</td><td>${ev.ledger}</td><td><a href="${EXPLORER}/tx/${ev.txHash}">${ev.txHash.slice(0,10)}…</a></td></tr>`);
+    }
+    document.getElementById("events").innerHTML=rows.length?rows.reverse().join(""):'<tr><td colspan="5" class="muted">no events in retention window — rerun the demo</td></tr>';
+    document.getElementById("policy").textContent=`Demo policy: per-tx cap 2 XLM · daily cap 5 XLM · merchant allowlist · 7-day expiry · latest ledger ${latest.sequence}. Agent session was revoked at the end of the demo run (by design).`;
+  }catch(e){
+    document.getElementById("events").innerHTML=`<tr><td colspan="5" class="bad">RPC error: ${e.message}</td></tr>`;
+  }
+}
+load();
+</script>
+</body>
+</html>
