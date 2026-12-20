@@ -69,8 +69,8 @@ function decodeScVal(r){
     case 10: {const hi=r.i64();const lo=r.u64();return (hi<<64n)|lo} // i128
     case 14: return r.str();                   // string
     case 15: return r.str();                   // symbol
-    case 16: {const n=r.u32();const out=[];for(let i=0;i<n;i++)out.push(decodeScVal(r));return out} // vec
-    case 17: {const n=r.u32();const out={};for(let i=0;i<n;i++){const k=decodeScVal(r);out[String(k)]=decodeScVal(r)}return out} // map
+    case 16: {if(r.u32()===0)return null;const n=r.u32();const out=[];for(let i=0;i<n;i++)out.push(decodeScVal(r));return out} // vec (optional: presence marker first)
+    case 17: {if(r.u32()===0)return null;const n=r.u32();const out={};for(let i=0;i<n;i++){const k=decodeScVal(r);out[String(k)]=decodeScVal(r)}return out} // map (optional: presence marker first)
     case 18: {const kind=r.u32();const raw=r.bytes(32);return strkey(kind===0?48:16,raw)} // address
     default: return `<scval type ${t}>`;
   }

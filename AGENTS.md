@@ -21,7 +21,7 @@ cd contracts/agent_vault && cargo test   # 11 contract unit tests
 cd app && npm test                       # app unit + invoice->resource integration tests
 ```
 
-GitHub Actions (`.github/workflows/ci.yml`) runs both suites plus a WASM build from source on every push.
+CI runs the Rust contract tests and Node.js application tests on every push. The prebuilt WASM can be rebuilt locally from source.
 
 ## What to verify on-chain
 

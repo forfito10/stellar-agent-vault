@@ -6,7 +6,7 @@
 
 AI agents are getting wallets, and agent *teams* are getting budgets. The usual setup gives every agent its own allowance in client code — so the owner cannot answer the simplest question: "what did this task cost in total, and how much is left?" Client-side limits can also be bypassed by whoever holds an agent's key.
 
-AgentVault moves both answers into a Soroban contract. The owner funds a **task** with one total budget and registers the agents allowed to spend against it. Every `pay_task` call draws down the same shared remaining budget, enforced on-chain across all agents, and emits a receipt with the team's running task total. Per-agent session policy still applies on top: a per-transaction cap, a daily cap **per UTC day until expiry or revocation**, an expiry, and a merchant allowlist. The owner can pause or revoke any session, or close the task, instantly. A stolen agent key is worth at most the daily cap per UTC day until expiry or revocation — and never more than the task's shared remaining budget.
+AgentVault moves both answers into a Soroban contract. The owner funds a **task** with one total budget and registers the agents allowed to spend against it. Every `pay_task` call draws down the same shared remaining budget, enforced on-chain across all agents, and emits a receipt with the team's running task total. Per-agent session policy still applies on top: a per-transaction cap, a daily cap **per UTC day until expiry or revocation**, an expiry, and a merchant allowlist. The owner can pause or revoke any session, or close the task, instantly. A stolen agent key is worth at most the daily cap per UTC day until expiry or revocation. Every task payment is subject to both the shared task budget and the agent's session policy. Standalone session payments are governed separately.
 
 ## What runs today (verified on testnet)
 
@@ -39,7 +39,7 @@ Rejections are **RPC-simulation rejections by the deployed contract**: the Sorob
 - payment beyond the shared remaining task budget → `#16`
 - over per-tx cap → `#8` · non-allowlisted merchant → `#10` · over daily cap → `#9` · revoked agent → `#4`
 
-Full machine-readable evidence: [`evidence.json`](./evidence.json). WASM sha256: `aadf18f0bd728ff5fb6cc623278011d037bd2acb9bbdea3fad3218b143cda4b6` (prebuilt at `contracts/agent_vault.wasm`, rebuildable from source; CI builds it from source on every push).
+Full machine-readable evidence: [`evidence.json`](./evidence.json). WASM sha256: `aadf18f0bd728ff5fb6cc623278011d037bd2acb9bbdea3fad3218b143cda4b6` (prebuilt at `contracts/agent_vault.wasm`; the prebuilt WASM can be rebuilt locally from source).
 
 Demo policy used above: per-tx cap 2 XLM, daily cap 5 XLM per UTC day, merchant allowlist = [Snapshot Co, FeeScope], 7-day expiry; task budget 3 XLM shared by scout+analyst.
 
@@ -117,7 +117,7 @@ app/src/seller.js           standalone paid API + dashboard (same middleware)
 app/src/agent.js            buyer agents (pay / pay_task)
 app/src/demo.js             one-command end-to-end proof with reconciliation
 app/test/                   unit + invoice->resource integration tests
-.github/workflows/ci.yml    contract tests + WASM build + app tests on every push
+.github/workflows/ci.yml    CI runs the Rust contract tests and Node.js application tests on every push. The prebuilt WASM can be rebuilt locally from source.
 evidence.json               latest verified testnet run
 docs/index.html             live testnet explorer (GitHub Pages)
 docs/demo-video.mp4         90-second demo walkthrough
